@@ -13,7 +13,6 @@ from backend.routes.datasets import router as datasets_router
 from backend.routes.analysis import router as analysis_router
 from backend.routes.intelligence import router as intelligence_router
 from backend.routes.exports import router as exports_router
-from backend.routes.notifications import router as notifications_router
 from backend.routes.history import router as history_router
 from backend.routes.profile import router as profile_router
 
@@ -21,14 +20,35 @@ from backend.routes.profile import router as profile_router
 async def lifespan(app: FastAPI):
     # Startup
     logger.info("Initializing PowerLeau backend platform...")
+
+    # ── Startup security gate ─────────────────────────────────────────────────
+    jwt_secret = (settings.JWT_SECRET or "").strip()
+    if not jwt_secret or len(jwt_secret) < 32:
+        raise RuntimeError(
+            "FATAL: JWT_SECRET is not set or is shorter than 32 characters. "
+            "Set a strong secret in your .env file before starting."
+        )
+
+    # ── Optional-key warnings (all environments) ─────────────────────────────
+    if not (settings.GROQ_API_KEY or "").strip():
+        logger.warning(
+            "GROQ_API_KEY is not configured. AI narrative synthesis and Q&A will "
+            "use deterministic fallbacks. Set GROQ_API_KEY in .env to enable Groq."
+        )
+    if not (settings.TAVILY_API_KEY or "").strip():
+        logger.warning(
+            "TAVILY_API_KEY is not configured. Web intelligence enrichment will be "
+            "skipped. Set TAVILY_API_KEY in .env to enable Tavily search."
+        )
+
     await db_manager.connect()
 
-    # Lightweight Groq config check — key presence + model name only, no live API call
+    # ── Lightweight Groq config check (key presence + model name only) ────────
     try:
         from backend.ai.groq_service import GroqReasoningService
         GroqReasoningService.validate_configuration()
-    except Exception as e:
-        logger.error(f"Groq configuration check error: {e}")
+    except ImportError as e:
+        logger.error(f"Groq service import error: {e}")
 
     yield
     # Shutdown
@@ -85,7 +105,6 @@ app.include_router(datasets_router)
 app.include_router(analysis_router)
 app.include_router(intelligence_router)
 app.include_router(exports_router)
-app.include_router(notifications_router)
 app.include_router(history_router)
 app.include_router(profile_router)
 
@@ -99,8 +118,7 @@ async def health_check():
         "database_connected": db_manager.is_connected,
         "groq_configured": bool(settings.GROQ_API_KEY),
         "groq_model": GroqReasoningService.get_model(),
-        "tavily_configured": bool(settings.TAVILY_API_KEY),
-        "twilio_configured": bool(settings.TWILIO_ACCOUNT_SID)
+        "tavily_configured": bool(settings.TAVILY_API_KEY)
     }
 
 if __name__ == "__main__":

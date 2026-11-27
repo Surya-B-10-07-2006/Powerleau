@@ -112,15 +112,6 @@ export const apiService = {
     return handleResponse(res);
   },
 
-  async sendWhatsAppAlert(runId: string, recipientPhone: string) {
-    const res = await fetch('/api/notifications/whatsapp', {
-      ...BASE, method: 'POST',
-      headers: getHeaders(true, true),
-      body: JSON.stringify({ run_id: runId, recipient_phone: recipientPhone }),
-    });
-    return handleResponse(res);
-  },
-
   async getProfileActivity() {
     const res = await fetch('/api/profile/activity', { ...BASE, headers: getHeaders() });
     return handleResponse(res);

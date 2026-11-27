@@ -147,9 +147,8 @@ async def upload_dataset(
             if p and os.path.exists(p):
                 try:
                     os.remove(p)
-                # amazonq-ignore-next-line
-                except Exception:
-                    pass
+                except OSError as cleanup_err:
+                    logger.warning(f"Could not remove temp file {p} after upload failure: {cleanup_err}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Dataset processing error: {str(e)}"
@@ -179,9 +178,8 @@ async def get_dataset(
         try:
             cdf = pd.read_parquet(dataset["cleaned_path"])
             preview_rows = cdf.head(20).replace({np.nan: None}).to_dict(orient="records")
-        # amazonq-ignore-next-line
-        except Exception:
-            pass
+        except (OSError, IOError) as read_err:
+            logger.warning(f"Could not read parquet preview for dataset {dataset_id}: {read_err}")
 
     return {"dataset": dataset, "preview_rows": preview_rows}
 
@@ -204,23 +202,8 @@ async def delete_dataset(
         if p and os.path.exists(p):
             try:
                 os.remove(p)
-            # amazonq-ignore-next-line
-            # amazonq-ignore-next-line
-            # amazonq-ignore-next-line
-            # amazonq-ignore-next-line
-            # amazonq-ignore-next-line
-            # amazonq-ignore-next-line
-            # amazonq-ignore-next-line
-            # amazonq-ignore-next-line
-            # amazonq-ignore-next-line
-            # amazonq-ignore-next-line
-            # amazonq-ignore-next-line
-            # amazonq-ignore-next-line
-            # amazonq-ignore-next-line
-            # amazonq-ignore-next-line
-            # amazonq-ignore-next-line
-            except Exception:
-                pass
+            except OSError as del_err:
+                logger.warning(f"Could not delete dataset file {p}: {del_err}")
 
     await DatasetRepository.delete(dataset_id)
     return {"success": True}

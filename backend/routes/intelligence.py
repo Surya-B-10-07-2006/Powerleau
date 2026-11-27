@@ -308,8 +308,7 @@ def _detect_date_column(df: pd.DataFrame, cols_meta: List[Dict[str, Any]]) -> Op
                     sample = pd.to_datetime(df[col].dropna().head(10), errors='coerce')
                     if sample.notna().sum() > 0:
                         return col
-                # amazonq-ignore-next-line
-                except Exception:
+                except (ValueError, TypeError):
                     pass
 
     return None

@@ -19,7 +19,6 @@ import {
   ExternalLink,
   Cpu,
   Sparkles,
-  PhoneCall,
   CheckCircle2,
   AlertCircle
 } from 'lucide-react';
@@ -222,15 +221,6 @@ export const Profile: React.FC = () => {
               </span>
             </div>
 
-            <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <PhoneCall className="w-4 h-4 text-cyan-500" />
-                <span className="font-semibold text-slate-800 dark:text-slate-200">Twilio WhatsApp Dispatch</span>
-              </div>
-              <span className="text-cyan-600 dark:text-cyan-400 font-bold">
-                {healthInfo?.twilio_configured ? 'Operational' : 'Simulated Ready'}
-              </span>
-            </div>
           </div>
         </div>
 

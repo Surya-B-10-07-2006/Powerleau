@@ -1,7 +1,53 @@
 export type ThemeMode = 'light' | 'dark' | 'system';
 
+// Chart type literals used throughout the app
+export type ChartType =
+  | 'heatmap'
+  | 'scatter'
+  | 'area_stacked'
+  | 'pie'
+  | 'donut'
+  | 'bar'
+  | 'pareto'
+  | 'grouped_bar'
+  | 'model_comparison'
+  | 'feature_importance'
+  | 'scenario_comparison'
+  | 'decision_matrix'
+  | 'resource_allocation'
+  | 'action_prioritization'
+  | 'line'
+  | 'area'
+  | 'box_plot'
+  | 'waterfall'
+  | 'kpi'
+  | 'info'
+  // ML diagnostic chart types
+  | 'confusion_matrix'
+  | 'roc_curve'
+  | 'pr_curve'
+  | 'calibration'
+  | 'prediction_distribution'
+  | 'actual_vs_predicted'
+  | 'residual_analysis'
+  | 'prediction_interval'
+  | 'forecast'
+  | 'sensitivity'
+  | 'histogram'
+  | 'variance'
+  | 'contribution';
+
 type JsonPrimitive = string | number | boolean | null;
 type JsonRecord = Record<string, JsonPrimitive>;
+
+export interface BoxPlotSegment {
+  segment?: string;
+  min: number;
+  q1: number;
+  median: number;
+  q3: number;
+  max: number;
+}
 
 export interface User {
   id: string;
@@ -11,7 +57,10 @@ export interface User {
   created_at: string;
   settings?: {
     theme?: ThemeMode;
-    [key: string]: string | ThemeMode | undefined;
+    language?: string;
+    timezone?: string;
+    notifications_enabled?: boolean;
+    date_format?: string;
   };
 }
 
@@ -175,8 +224,122 @@ export interface DataAnalystResult {
   reason_if_skipped?: string;
 }
 
+// ── per-chart data shapes ────────────────────────────────────────────────────
+export interface ChartDataPoint {
+  label?: string;
+  category?: string;
+  segment?: string;
+  feature_name?: string;
+  resource?: string;
+  action?: string;
+  model?: string;
+  range?: string;
+  value?: number;
+  count?: number;
+  mean?: number;
+  date?: string;
+  index?: number;
+  x?: number;
+  y?: number;
+  actual?: number;
+  predicted?: number;
+  lower_95?: number;
+  upper_95?: number;
+  period?: string | number;
+  forecast?: number;
+  delta_pct?: number;
+  target_effect_pct?: number;
+  weighted_score?: number;
+  recommended_budget_share_pct?: number;
+  r2_score?: number;
+  accuracy?: number;
+  silhouette_score?: number;
+  importance?: number;
+  predicted_target_effect_pct?: number;
+  title?: string;
+  simulated_delta_pct?: number;
+}
+
+export interface HeatmapCell {
+  row: string;
+  col: string;
+  value: number;
+}
+
+export interface ConfusionMatrixData {
+  matrix: number[][];
+  labels: string[];
+}
+
+export interface RocCurveData {
+  fpr: number[];
+  tpr: number[];
+  recall?: number[];
+  precision?: number[];
+}
+
+export interface CalibrationData {
+  mean_predicted: number[];
+  fraction_positive: number[];
+}
+
+export interface PredictionDistributionData {
+  bins?: ChartDataPoint[];
+  counts?: Record<string, number>;
+}
+
+export interface ResidualData {
+  residual_sample: number[];
+}
+
+export interface ForecastData {
+  history: ChartDataPoint[];
+  forecast: ChartDataPoint[];
+}
+
+export interface SensitivityData {
+  features: Array<{ sensitivity_curve: ChartDataPoint[] }>;
+}
+
+export interface DecisionMatrixData {
+  rows: Array<{ action: string; weighted_score: number }>;
+}
+
+export interface ResourceAllocationData {
+  allocations: Array<{ resource: string; recommended_budget_share_pct: number }>;
+}
+
+export interface ActualVsPredictedData {
+  points: ChartDataPoint[];
+}
+
+export interface PredictionIntervalData {
+  points: ChartDataPoint[];
+}
+
+export interface ChartSeriesItem {
+  name: string;
+  data: ChartDataPoint[];
+}
+
+// Union of all possible `data` shapes on a visualization
+export type VisualizationData =
+  | ChartDataPoint[]
+  | ConfusionMatrixData
+  | RocCurveData
+  | CalibrationData
+  | PredictionDistributionData
+  | ResidualData
+  | ForecastData
+  | SensitivityData
+  | DecisionMatrixData
+  | ResourceAllocationData
+  | ActualVsPredictedData
+  | PredictionIntervalData
+  | Record<string, unknown>;
+
 export interface AnalystVisualization {
-  chart_type: string;
+  chart_type: ChartType;
   title: string;
   purpose?: string;
   source_columns?: string[];
@@ -185,7 +348,22 @@ export interface AnalystVisualization {
   validation_status?: string;
   evidence_id?: string;
   diagnostic_role?: string;
-  [key: string]: JsonPrimitive | string[] | undefined;
+  has_temporal_axis?: boolean;
+  // generic data bucket — typed as the union above
+  data?: VisualizationData;
+  // named array aliases used by renderChart
+  data_points?: ChartDataPoint[];
+  items?: ChartDataPoint[];
+  bins?: ChartDataPoint[];
+  points?: ChartDataPoint[];
+  segments?: ChartDataPoint[];
+  slices?: ChartDataPoint[];
+  bars?: ChartDataPoint[];
+  cells?: HeatmapCell[];
+  columns?: string[];
+  series?: ChartSeriesItem[];
+  by_segment?: BoxPlotSegment[];
+  overall?: BoxPlotSegment;
 }
 
 export interface MLModelBenchmark {

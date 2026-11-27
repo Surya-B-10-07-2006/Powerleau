@@ -1,12 +1,14 @@
 import os
 from pathlib import Path
-from pydantic import field_validator, model_validator
-from pydantic_settings import BaseSettings
-from typing import Optional, Any
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from typing import Optional
 
 _HERE = Path(__file__).resolve()          # backend/utils/config.py
 _BACKEND_DIR = _HERE.parent.parent        # backend/
 _ROOT_DIR = _BACKEND_DIR.parent           # project root
+
+DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile"
 
 class Settings(BaseSettings):
     # App
@@ -21,6 +23,7 @@ class Settings(BaseSettings):
     # Database
     MONGODB_URL: str = "mongodb://localhost:27017/powerleau"
     DATABASE_NAME: str = "powerleau"
+    ALLOW_IN_MEMORY_DB: bool = False
 
     # Security — JWT_SECRET must be set in .env, at least 32 characters.
     # Optional here so import never crashes; validated at first use in jwt.py.
@@ -31,12 +34,8 @@ class Settings(BaseSettings):
 
     # External AI & Integrations
     GROQ_API_KEY: Optional[str] = None
-    GROQ_MODEL: str = "openai/gpt-oss-120b"
+    GROQ_MODEL: str = DEFAULT_GROQ_MODEL
     TAVILY_API_KEY: Optional[str] = None
-    TWILIO_ACCOUNT_SID: Optional[str] = None
-    TWILIO_AUTH_TOKEN: Optional[str] = None
-    TWILIO_WHATSAPP_FROM: Optional[str] = "whatsapp:+14155238886"
-    TWILIO_WHATSAPP_NUMBER: Optional[str] = None
 
     # Analysis Configuration
     ANALYSIS_TIMEOUT_SECONDS: int = 300
@@ -55,18 +54,10 @@ class Settings(BaseSettings):
             raise ValueError("JWT_SECRET must be at least 32 characters long.")
         return v
 
-    @model_validator(mode="before")
-    @classmethod
-    def handle_twilio_alias(cls, values: Any) -> Any:
-        if isinstance(values, dict):
-            num = values.get("TWILIO_WHATSAPP_NUMBER")
-            if num and (not values.get("TWILIO_WHATSAPP_FROM") or values.get("TWILIO_WHATSAPP_FROM") == "whatsapp:+14155238886"):
-                values["TWILIO_WHATSAPP_FROM"] = num
-        return values
-
-    class Config:
-        env_file = str(_ROOT_DIR / ".env")
-        extra = "ignore"
+    model_config = SettingsConfigDict(
+        env_file=str(_ROOT_DIR / ".env"),
+        extra="ignore",
+    )
 
 settings = Settings()
 

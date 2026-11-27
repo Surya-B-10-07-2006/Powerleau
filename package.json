@@ -5,13 +5,15 @@
   "description": "PowerLeau — Verified Intelligence Analytics Platform",
   "scripts": {
     "dev": "concurrently --kill-others-on-fail -n \"BACKEND,FRONTEND\" -c \"cyan.bold,blue.bold\" \"npm run dev:backend\" \"npm run dev:frontend\"",
-    "dev:frontend": "powershell -NoProfile -NonInteractive -Command \"$i=0; do { Start-Sleep -Seconds 1; $i++ } until ((Test-NetConnection -ComputerName 127.0.0.1 -Port 8000 -InformationLevel Quiet -WarningAction SilentlyContinue) -or ($i -ge 30)); npm run dev --prefix frontend",
-    "kill:backend": "powershell -NoProfile -NonInteractive -Command \"$p = (Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue).OwningProcess; if ($p) { Stop-Process -Id $p -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500 }\"",
+    "dev:frontend": "wait-on tcp:127.0.0.1:8000 --timeout 30000 && npm run dev --prefix frontend",
+    "kill:backend": "kill-port 8000 || true",
     "dev:backend": "npm run kill:backend && python -m uvicorn backend.main:app --reload --reload-dir backend --reload-delay 1 --reload-exclude backend/tests --reload-exclude backend/uploads --reload-exclude backend/exports/generated --reload-exclude __pycache__ --host 127.0.0.1 --port 8000",
     "install:all": "npm install && npm install --prefix frontend",
     "build:frontend": "npm run build --prefix frontend"
   },
   "devDependencies": {
-    "concurrently": "^9.1.2"
+    "concurrently": "^9.1.2",
+    "kill-port": "^2.0.1",
+    "wait-on": "^9.5.1"
   }
 }

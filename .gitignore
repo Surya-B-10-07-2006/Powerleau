@@ -57,3 +57,10 @@ backend/exports/generated/*
 *.pem
 *.key
 secrets/
+
+# pip-tools lockfile is intentionally committed — do not ignore it
+# backend/requirements.lock
+
+# Scratch & logs
+scratch/
+*.log

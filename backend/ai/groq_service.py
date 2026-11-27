@@ -1,7 +1,7 @@
 import json
 from typing import Any, Dict, List, Optional
 from groq import Groq
-from backend.utils.config import settings
+from backend.utils.config import settings, DEFAULT_GROQ_MODEL
 from backend.utils.logger import logger
 
 # Hard cap per serialised field to keep prompts under model TPM limits
@@ -25,9 +25,7 @@ class GroqReasoningService:
     @staticmethod
     def get_model() -> str:
         configured = (getattr(settings, "GROQ_MODEL", None) or "").strip()
-        # llama-3.3-70b-versatile is a current, valid Groq-hosted model.
-        # The previous default (openai/gpt-oss-120b) is not a Groq model ID.
-        return configured if configured else "llama-3.3-70b-versatile"
+        return configured if configured else DEFAULT_GROQ_MODEL
 
     @staticmethod
     def validate_configuration() -> Dict[str, Any]:
@@ -155,121 +153,6 @@ CRITICAL CONSTRAINTS:
             else:
                 logger.error(f"Groq narrative generation error (model: {target_model}): {e}. Using deterministic fallback.", exc_info=True)
             return GroqReasoningService._deterministic_narrative(dataset_name, analyst_summary, kpis, drivers, ml_result)
-
-    @staticmethod
-    def generate_whatsapp_summary(
-        dataset_name: str,
-        run_id: str,
-        quality_score: float,
-        quality_grade: str,
-        descriptive_findings: List[str],
-        diagnostic_findings: List[str],
-        predictive_findings: List[str],
-        prescriptive_findings: List[str],
-        top_insights: List[str],
-        top_recommendation: str,
-        narrative: Dict[str, Any]
-    ) -> str:
-        """
-        Build a structured WhatsApp executive summary from real agent results.
-        Uses Groq to polish language if available; falls back to deterministic assembly.
-        """
-        if settings.GROQ_API_KEY and settings.GROQ_API_KEY.strip():
-            try:
-                client = Groq(api_key=settings.GROQ_API_KEY)
-                safe_name = "".join(c for c in dataset_name if c.isalnum() or c in " _-.")[:80]
-
-                prompt = f"""You are writing a WhatsApp executive intelligence alert for PowerLeau Analytics.
-Format it for WhatsApp: use *bold* for headers, bullet points (•), emojis, and keep each line concise.
-
-Use ONLY the data provided below. Do not invent any numbers or findings.
-
-DATASET: {safe_name}
-RUN ID: {run_id}
-DATA QUALITY: {quality_score}/100 (Grade {quality_grade})
-
-DATA ANALYST FINDINGS (Descriptive):
-{chr(10).join(f'- {f}' for f in descriptive_findings[:5])}
-
-DATA ANALYST FINDINGS (Diagnostic):
-{chr(10).join(f'- {f}' for f in diagnostic_findings[:5])}
-
-DATA SCIENCE FINDINGS (Predictive):
-{chr(10).join(f'- {f}' for f in predictive_findings[:5])}
-
-DATA SCIENCE FINDINGS (Prescriptive):
-{chr(10).join(f'- {f}' for f in prescriptive_findings[:5])}
-
-TOP INSIGHTS: {top_insights[:5]}
-TOP RECOMMENDATION: {top_recommendation}
-
-Return a single WhatsApp message string (no JSON). Structure:
-1. Header with dataset name and run ID
-2. Verification & Data Quality section
-3. Data Analyst Summary with 3-5 key findings
-4. Data Science Summary with 3-5 key findings
-5. Top Insights (3-5 bullets)
-6. Top Recommendation(s)
-7. Dashboard link placeholder: {{DASHBOARD_LINK}}
-"""
-                target_model = GroqReasoningService.get_model()
-                response = client.chat.completions.create(
-                    model=target_model,
-                    messages=[{"role": "user", "content": prompt}],
-                    temperature=0.1
-                )
-                msg = response.choices[0].message.content.strip()
-                logger.info(f"Groq generated WhatsApp summary using model '{target_model}'.")
-                return msg
-            except Exception as e:
-                err_str = str(e)
-                if "401" in err_str or "authentication" in err_str.lower() or "api_key" in err_str.lower():
-                    logger.error(f"Groq authentication failed (model: {GroqReasoningService.get_model()}): {e}", exc_info=False)
-                elif "404" in err_str or "model" in err_str.lower():
-                    logger.error(f"Groq model not found '{GroqReasoningService.get_model()}': {e}. Check GROQ_MODEL in .env.", exc_info=False)
-                else:
-                    logger.error(f"Groq WhatsApp summary error (model: {GroqReasoningService.get_model()}): {e}. Using deterministic fallback.", exc_info=True)
-
-        return GroqReasoningService._deterministic_whatsapp_summary(
-            dataset_name, run_id, quality_score, quality_grade,
-            descriptive_findings, diagnostic_findings,
-            predictive_findings, prescriptive_findings,
-            top_insights, top_recommendation
-        )
-
-    @staticmethod
-    def _deterministic_whatsapp_summary(
-        dataset_name: str, run_id: str, quality_score: float, quality_grade: str,
-        descriptive_findings: List[str], diagnostic_findings: List[str],
-        predictive_findings: List[str], prescriptive_findings: List[str],
-        top_insights: List[str], top_recommendation: str
-    ) -> str:
-        def bullets(items: List[str], limit: int = 5) -> str:
-            return "\n".join(f"  • {item}" for item in items[:limit]) if items else "  • No findings available."
-
-        return (
-            f"📊 *PowerLeau Verified Intelligence*\n"
-            f"━━━━━━━━━━━━━━━━━━━━━━\n"
-            f"📁 *Dataset:* {dataset_name}\n"
-            f"🔑 *Run ID:* `{run_id}`\n\n"
-            f"✅ *Verification & Data Quality*\n"
-            f"  • Status: Verified ✓\n"
-            f"  • Quality Score: {quality_score}/100 (Grade {quality_grade})\n\n"
-            f"🔍 *Data Analyst — Descriptive*\n"
-            f"{bullets(descriptive_findings)}\n\n"
-            f"🔬 *Data Analyst — Diagnostic*\n"
-            f"{bullets(diagnostic_findings)}\n\n"
-            f"🤖 *Data Science — Predictive*\n"
-            f"{bullets(predictive_findings)}\n\n"
-            f"🎯 *Data Science — Prescriptive*\n"
-            f"{bullets(prescriptive_findings)}\n\n"
-            f"💡 *Top Insights*\n"
-            f"{bullets(top_insights)}\n\n"
-            f"🏆 *Top Recommendation*\n"
-            f"  {top_recommendation}\n\n"
-            f"📈 *Intelligence Dashboard:*\n"
-            f"{{DASHBOARD_LINK}}"
-        )
 
     @staticmethod
     def _deterministic_narrative(
