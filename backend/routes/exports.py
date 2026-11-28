@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException, Depends
 from fastapi.responses import FileResponse
 from typing import Dict, Any
 from backend.database.repositories import AnalysisRunRepository, DatasetRepository
-from backend.security.jwt import get_current_user
+from backend.security.firebase_auth import get_current_user
 from backend.exports.pdf_exporter import PDFReportExporter
 from backend.exports.pptx_exporter import PPTXReportExporter
 from backend.exports.csv_xlsx_exporter import DataFileExporter

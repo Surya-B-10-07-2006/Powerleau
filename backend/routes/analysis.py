@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, BackgroundTasks, Depends, status
 from typing import Dict, Any
 from backend.database.repositories import DatasetRepository, AnalysisRunRepository, AuditRepository
-from backend.security.jwt import get_current_user
+from backend.security.firebase_auth import get_current_user
 from backend.execution.pipeline import ExecutionPipeline
 from backend.utils.logger import logger
 

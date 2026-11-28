@@ -1,35 +1,33 @@
-function getCsrfToken(): string {
-  const match = document.cookie.match(/(?:^|;\s*)csrf_token=([^;]+)/);
-  return match ? decodeURIComponent(match[1]) : '';
-}
+import { firebaseAuth } from '../config/firebase';
 
-function getHeaders(isJson = true, includeCsrf = false): Record<string, string> {
+async function getBearerHeaders(isJson = true): Promise<Record<string, string>> {
   const headers: Record<string, string> = {};
   if (isJson) headers['Content-Type'] = 'application/json';
-  if (includeCsrf) {
-    const csrf = getCsrfToken();
-    if (csrf) headers['X-CSRF-Token'] = csrf;
+  const currentUser = firebaseAuth.currentUser;
+  if (currentUser) {
+    const token = await currentUser.getIdToken();
+    headers['Authorization'] = `Bearer ${token}`;
   }
   return headers;
 }
 
 // Only redirect to same-origin paths in the allowlist to prevent open redirects.
-const _SAFE_REDIRECT_PATHS = new Set(['/login', '/dashboard', '/']);
+const _SAFE_REDIRECT_PATHS = new Set(['/auth', '/dashboard', '/']);
 function safeRedirect(path: string): void {
-  const target = path.startsWith('/') && _SAFE_REDIRECT_PATHS.has(path) ? path : '/login';
+  const target = path.startsWith('/') && _SAFE_REDIRECT_PATHS.has(path) ? path : '/auth';
   if (typeof window !== 'undefined' && window.location.pathname !== target) {
     window.location.href = target;
   }
 }
 
 function redirectToLogin(): void {
-  safeRedirect('/login');
+  safeRedirect('/auth');
 }
 
 async function handleResponse<T = unknown>(res: Response): Promise<T> {
   if (res.status === 401) {
     redirectToLogin();
-    throw new Error('Session expired or unauthorized. Please log in again.');
+    throw new Error('Session expired or unauthorized. Please sign in again.');
   }
   if (!res.ok) {
     let detail = `Request failed (${res.status})`;
@@ -42,98 +40,114 @@ async function handleResponse<T = unknown>(res: Response): Promise<T> {
   return res.json();
 }
 
-const BASE: RequestInit = { credentials: 'include' };
-
 export const apiService = {
   async uploadDataset(file: File) {
     const formData = new FormData();
     formData.append('file', file);
+    const headers = await getBearerHeaders(false);
     const res = await fetch('/api/datasets/upload', {
-      ...BASE,
       method: 'POST',
-      headers: { 'X-CSRF-Token': getCsrfToken() },
+      headers,
       body: formData,
     });
     return handleResponse(res);
   },
 
   async getDataset(datasetId: string) {
-    const res = await fetch(`/api/datasets/${datasetId}`, { ...BASE, headers: getHeaders() });
+    const res = await fetch(`/api/datasets/${datasetId}`, {
+      headers: await getBearerHeaders(),
+    });
     return handleResponse(res);
   },
 
   async listDatasets() {
-    const res = await fetch('/api/datasets', { ...BASE, headers: getHeaders() });
+    const res = await fetch('/api/datasets', {
+      headers: await getBearerHeaders(),
+    });
     return handleResponse(res);
   },
 
   async deleteDataset(datasetId: string) {
     const res = await fetch(`/api/datasets/${datasetId}`, {
-      ...BASE, method: 'DELETE', headers: getHeaders(false, true),
+      method: 'DELETE',
+      headers: await getBearerHeaders(false),
     });
     return handleResponse(res);
   },
 
   async startAnalysis(datasetId: string) {
     const res = await fetch(`/api/analysis/start/${datasetId}`, {
-      ...BASE, method: 'POST', headers: getHeaders(true, true),
+      method: 'POST',
+      headers: await getBearerHeaders(),
     });
     return handleResponse(res);
   },
 
   async getAnalysisStatus(runId: string) {
-    const res = await fetch(`/api/analysis/${runId}/status`, { ...BASE, headers: getHeaders() });
+    const res = await fetch(`/api/analysis/${runId}/status`, {
+      headers: await getBearerHeaders(),
+    });
     return handleResponse(res);
   },
 
   async getAnalysisResults(runId: string) {
-    const res = await fetch(`/api/analysis/${runId}/results`, { ...BASE, headers: getHeaders() });
+    const res = await fetch(`/api/analysis/${runId}/results`, {
+      headers: await getBearerHeaders(),
+    });
     return handleResponse(res);
   },
 
   async rerunAnalysis(runId: string) {
     const res = await fetch(`/api/analysis/re-run/${runId}`, {
-      ...BASE, method: 'POST', headers: getHeaders(true, true),
+      method: 'POST',
+      headers: await getBearerHeaders(),
     });
     return handleResponse(res);
   },
 
   async getIntelligencePayload(runId: string) {
-    const res = await fetch(`/api/intelligence/${runId}`, { ...BASE, headers: getHeaders() });
+    const res = await fetch(`/api/intelligence/${runId}`, {
+      headers: await getBearerHeaders(),
+    });
     return handleResponse(res);
   },
 
   async askConversationalQuery(runId: string, query: string) {
     const res = await fetch(`/api/intelligence/${runId}/qa`, {
-      ...BASE, method: 'POST',
-      headers: getHeaders(true, true),
+      method: 'POST',
+      headers: await getBearerHeaders(),
       body: JSON.stringify({ query }),
     });
     return handleResponse(res);
   },
 
   async getProfileActivity() {
-    const res = await fetch('/api/profile/activity', { ...BASE, headers: getHeaders() });
+    const res = await fetch('/api/profile/activity', {
+      headers: await getBearerHeaders(),
+    });
     return handleResponse(res);
   },
 
   async updateProfileSettings(data: Record<string, unknown>) {
     const res = await fetch('/api/profile/settings', {
-      ...BASE, method: 'PUT',
-      headers: getHeaders(true, true),
+      method: 'PUT',
+      headers: await getBearerHeaders(),
       body: JSON.stringify(data),
     });
     return handleResponse(res);
   },
 
   async getHistory() {
-    const res = await fetch('/api/history', { ...BASE, headers: getHeaders() });
+    const res = await fetch('/api/history', {
+      headers: await getBearerHeaders(),
+    });
     return handleResponse(res);
   },
 
   async deleteHistoryRun(runId: string) {
     const res = await fetch(`/api/history/${runId}`, {
-      ...BASE, method: 'DELETE', headers: getHeaders(false, true),
+      method: 'DELETE',
+      headers: await getBearerHeaders(false),
     });
     return handleResponse(res);
   },
@@ -143,8 +157,13 @@ export const apiService = {
   },
 
   async downloadExport(runId: string, format: 'pdf' | 'pptx' | 'cleaned-csv' | 'cleaned-xlsx' | 'powerbi'): Promise<void> {
-    const res = await fetch(`/api/exports/${runId}/${format}`, { ...BASE });
-    if (res.status === 401) { redirectToLogin(); throw new Error('Session expired.'); }
+    const res = await fetch(`/api/exports/${runId}/${format}`, {
+      headers: await getBearerHeaders(false),
+    });
+    if (res.status === 401) {
+      redirectToLogin();
+      throw new Error('Session expired.');
+    }
     if (!res.ok) {
       let detail = `Export failed (${res.status})`;
       try { const b = await res.json(); detail = b.detail || detail; } catch { /* non-JSON */ }

@@ -54,6 +54,7 @@ export interface User {
   email: string;
   name: string;
   avatar?: string;
+  role?: string;
   created_at: string;
   settings?: {
     theme?: ThemeMode;
@@ -62,11 +63,6 @@ export interface User {
     notifications_enabled?: boolean;
     date_format?: string;
   };
-}
-
-export interface AuthCookieResponse {
-  csrf_token: string;
-  user: User;
 }
 
 export interface ColumnMetadata {

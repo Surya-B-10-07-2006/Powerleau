@@ -7,7 +7,7 @@ from fastapi import APIRouter, UploadFile, File, HTTPException, Depends, status
 from typing import List, Dict, Any
 from backend.utils.config import settings
 from backend.utils.logger import logger
-from backend.security.jwt import get_current_user
+from backend.security.firebase_auth import get_current_user
 from backend.database.repositories import DatasetRepository, AuditRepository
 from backend.ingestion.loader import UniversalDatasetLoader, SUPPORTED_EXTENSIONS
 from backend.processing.cleaner import AutomatedDataCleaner

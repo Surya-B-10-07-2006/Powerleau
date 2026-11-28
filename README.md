@@ -443,15 +443,19 @@ FISCAL_YEAR_START_MONTH=1   # 1=January, 4=April (affects Q1–Q4 definitions)
 
 ### Development (both servers, one command)
 
+If a dev server is already running, stop it first with `Ctrl+C`, then run from the **project root**:
+
 ```bash
 npm run dev
 ```
 
 This uses `concurrently` to:
 1. Kill any process already on port 8000 (`kill-port`)
-2. Start the **FastAPI backend** with hot-reload (`uvicorn --reload`)
-3. Wait for the backend to be ready (`wait-on tcp:127.0.0.1:8000`)
-4. Start the **Vite frontend** dev server
+2. Start the **FastAPI backend** with hot-reload
+3. Wait for the backend to be ready (`wait-on tcp:127.0.0.1:8000`, up to 120s)
+4. Start the **Vite frontend** dev server from `frontend/` (loading `frontend/.env`)
+
+> **Google Sign-In note:** If Google sign-in shows an unauthorized domain error, add `localhost` under **Firebase Console → Authentication → Settings → Authorized domains**.
 
 | Service | URL |
 |---------|-----|
@@ -460,16 +464,6 @@ This uses `concurrently` to:
 | Swagger UI (API docs) | http://localhost:8000/docs |
 | ReDoc | http://localhost:8000/redoc |
 | Health check | http://localhost:8000/api/health |
-
-### Run servers separately
-
-```bash
-# Backend only
-npm run dev:backend
-
-# Frontend only (backend must already be running)
-npm run dev:frontend
-```
 
 ### Production frontend build
 
@@ -482,17 +476,13 @@ npm run build:frontend
 
 ## API Reference
 
-All endpoints are prefixed with `/api`. Authentication uses HTTP-only cookies (set by the backend on login).
+All endpoints are prefixed with `/api`. Authentication uses Firebase ID tokens sent in the `Authorization: Bearer <token>` header.
 
 ### Authentication — `/api/auth`
 
 | Method | Path | Description |
 |--------|------|-------------|
-| `POST` | `/auth/register` | Create a new account (`email`, `password`, `name`) |
-| `POST` | `/auth/login` | Log in; sets `access_token` + `refresh_token` cookies |
-| `POST` | `/auth/logout` | Revoke tokens, clear cookies |
-| `POST` | `/auth/refresh` | Exchange refresh token for new access token |
-| `GET`  | `/auth/me` | Return current authenticated user |
+| `GET`  | `/auth/me` | Verify Firebase ID token, create or link user profile, and return current user |
 
 ### Datasets — `/api/datasets`
 
@@ -752,22 +742,27 @@ The registry is persisted in the full intelligence payload as `evidence_registry
 
 ## Database
 
-PowerLeau uses **MongoDB** as its primary database with the following collections:
+PowerLeau uses **Google Cloud Firestore** as its primary database with the following collections:
 
-| Collection | Description | Key indexes |
-|------------|-------------|-------------|
-| `users` | User accounts | `email` (unique) |
-| `datasets` | Dataset metadata + cleaning results | `created_at` |
-| `analysis_runs` | Pipeline status + full intelligence payload | `dataset_id`, `created_at` |
-| `revoked_tokens` | Invalidated JWT IDs | `jti` (unique), `expires_at` (TTL) |
-| `audit_logs` | Security audit trail | — |
-| `qa_history` | Per-run conversational Q&A history | `run_id` |
+| Collection | Description | Notes |
+|------------|-------------|-------|
+| `users` | User accounts (keyed by Firebase UID) | Unique email enforced via Firestore transaction |
+| `datasets` | Dataset metadata + cleaning results | Filtered by `user_id` |
+| `analysis_runs` | Pipeline status + intelligence payload | Payloads >750 KB offloaded to Cloud Storage or `result_chunks` subcollection |
+| `exports` | Export metadata records | Linked to `user_id` and `run_id` |
+| `audit_logs` | Security audit trail | Timestamped with Firestore Timestamps |
+| `qa_history` | Per-run conversational Q&A history | Keyed by `run_id` |
 
-### In-Memory Fallback (Development Only)
+### Migrated Users (Google Sign-In Linking)
 
-Set `ALLOW_IN_MEMORY_DB=true` in `.env` to run without MongoDB. Data is stored in a process-scoped Python dict — **all data is lost on restart.** This mode is intended for local development and testing only.
+PowerLeau uses **Google Sign-In only** via Firebase Authentication. Users migrated from MongoDB Atlas cannot keep their old passwords; they must sign in with Google using the **same email address** as their previous account. On first Google login, the backend automatically matches the verified email, links the migrated user profile to their Firebase UID, and reassigns ownership of their existing datasets, analysis runs, exports, and audit logs.
 
-> **Production:** Leave `ALLOW_IN_MEMORY_DB=false` (the default). The server will raise a clear fatal error if MongoDB is unreachable.
+To run the one-time migration from MongoDB Atlas:
+
+```bash
+python -m backend.scripts.migrate_atlas_to_firestore --dry-run
+python -m backend.scripts.migrate_atlas_to_firestore
+```
 
 ---
 
@@ -832,20 +827,21 @@ Before going to production, verify:
 
 | Variable | Required | Default | Description |
 |----------|----------|---------|-------------|
-| `JWT_SECRET` | **Yes** | — | HS256 signing secret; min 32 chars; fatal startup error if missing |
-| `MONGODB_URL` | No | `mongodb://localhost:27017/powerleau` | MongoDB connection string |
-| `DATABASE_NAME` | No | `powerleau` | MongoDB database name |
-| `ALLOW_IN_MEMORY_DB` | No | `false` | Allow in-memory fallback if MongoDB unavailable (dev only) |
+| `FIREBASE_CREDENTIALS_PATH` | **Yes** | — | Path to Firebase service account JSON key; fatal startup error if missing/invalid |
+| `FIREBASE_PROJECT_ID` | No | — | Firebase / GCP project ID |
+| `FIREBASE_STORAGE_BUCKET` | No | — | Cloud Storage bucket for >750 KB analysis payloads (falls back to subcollection chunks) |
+| `VITE_FIREBASE_API_KEY` | **Yes** (FE) | — | Firebase Web SDK API key |
+| `VITE_FIREBASE_AUTH_DOMAIN` | **Yes** (FE) | — | Firebase Auth domain |
+| `VITE_FIREBASE_PROJECT_ID` | **Yes** (FE) | — | Firebase project ID for frontend |
+| `VITE_FIREBASE_APP_ID` | **Yes** (FE) | — | Firebase Web App ID |
 | `GROQ_API_KEY` | No | — | Groq API key; deterministic fallbacks used if unset |
 | `GROQ_MODEL` | No | `llama-3.3-70b-versatile` | Groq model ID |
 | `TAVILY_API_KEY` | No | — | Tavily search API key; web intel skipped if unset |
 | `ENVIRONMENT` | No | `development` | `development` or `production` |
-| `DEBUG` | No | `false` | Enables dev-mode behaviour (e.g. non-secure cookies) |
+| `DEBUG` | No | `false` | Enables dev-mode behaviour |
 | `HOST` | No | `127.0.0.1` | Uvicorn bind address |
 | `PORT` | No | `8000` | Uvicorn bind port |
 | `FRONTEND_URL` | No | `http://localhost:5173` | Added to CORS allowlist |
-| `ACCESS_TOKEN_EXPIRE_MINUTES` | No | `60` | Access JWT lifetime |
-| `REFRESH_TOKEN_EXPIRE_DAYS` | No | `7` | Refresh JWT lifetime |
 | `ANALYSIS_TIMEOUT_SECONDS` | No | `300` | Max pipeline runtime before timeout |
 | `FISCAL_YEAR_START_MONTH` | No | `1` | 1=Jan, 4=Apr — affects Q1–Q4 definitions in Q&A |
 

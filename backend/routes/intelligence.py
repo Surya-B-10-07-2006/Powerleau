@@ -9,9 +9,8 @@ import pandas as pd
 import numpy as np
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, field_validator
-from backend.database.repositories import AnalysisRunRepository, DatasetRepository
-from backend.database.connection import db_manager
-from backend.security.jwt import get_current_user
+from backend.database.repositories import AnalysisRunRepository, DatasetRepository, QAHistoryRepository
+from backend.security.firebase_auth import get_current_user
 from backend.ai.groq_service import GroqReasoningService
 from backend.utils.config import settings
 from backend.utils.logger import logger
@@ -36,17 +35,16 @@ async def get_qa_history(run_id: str) -> List[Dict[str, str]]:
         if run_id in _qa_history:
             _qa_history.move_to_end(run_id)
             return list(_qa_history[run_id])
-    if db_manager.is_connected and db_manager.db is not None:
-        try:
-            doc = await db_manager.db.qa_history.find_one({"run_id": run_id})
-            if doc and "history" in doc:
-                with _qa_lock:
-                    _qa_history[run_id] = doc["history"]
-                    if len(_qa_history) > _MAX_QA_RUNS:
-                        _qa_history.popitem(last=False)
-                return list(doc["history"])
-        except Exception as e:
-            logger.warning(f"Could not load QA history from DB for run {run_id}: {e}")
+    try:
+        history = await QAHistoryRepository.get(run_id)
+        if history:
+            with _qa_lock:
+                _qa_history[run_id] = history
+                if len(_qa_history) > _MAX_QA_RUNS:
+                    _qa_history.popitem(last=False)
+            return list(history)
+    except Exception as e:
+        logger.warning(f"Could not load QA history from Firestore for run {run_id}: {e}")
     return []
 
 async def save_qa_history(run_id: str, user_question: str, groq_answer: str) -> List[Dict[str, str]]:
@@ -60,25 +58,19 @@ async def save_qa_history(run_id: str, user_question: str, groq_answer: str) -> 
         _qa_history.move_to_end(run_id)
         if len(_qa_history) > _MAX_QA_RUNS:
             _qa_history.popitem(last=False)
-    if db_manager.is_connected and db_manager.db is not None:
-        try:
-            await db_manager.db.qa_history.update_one(
-                {"run_id": run_id},
-                {"$set": {"run_id": run_id, "history": history, "updated_at": datetime.now(timezone.utc).isoformat()}},
-                upsert=True
-            )
-        except Exception as e:
-            logger.warning(f"Could not persist QA history to DB for run {run_id}: {e}")
+    try:
+        await QAHistoryRepository.save(run_id, history)
+    except Exception as e:
+        logger.warning(f"Could not persist QA history to Firestore for run {run_id}: {e}")
     return history
 
 async def delete_qa_history(run_id: str) -> None:
     with _qa_lock:
         _qa_history.pop(run_id, None)
-    if db_manager.is_connected and db_manager.db is not None:
-        try:
-            await db_manager.db.qa_history.delete_one({"run_id": run_id})
-        except Exception as e:
-            logger.warning(f"Could not delete QA history from DB for run {run_id}: {e}")
+    try:
+        await QAHistoryRepository.delete(run_id)
+    except Exception as e:
+        logger.warning(f"Could not delete QA history from Firestore for run {run_id}: {e}")
 
 
 def _get_cached_df(cleaned_path: str) -> Optional[pd.DataFrame]:

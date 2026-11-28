@@ -2,7 +2,7 @@ import os
 from fastapi import APIRouter, HTTPException, Depends
 from typing import Dict, Any
 from backend.database.repositories import UserRepository, DatasetRepository, AnalysisRunRepository, AuditRepository
-from backend.security.jwt import get_current_user
+from backend.security.firebase_auth import get_current_user
 from backend.schemas.user import UserUpdate
 from backend.utils.config import settings
 

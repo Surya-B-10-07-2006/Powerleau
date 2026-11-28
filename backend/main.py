@@ -21,14 +21,6 @@ async def lifespan(app: FastAPI):
     # Startup
     logger.info("Initializing PowerLeau backend platform...")
 
-    # ── Startup security gate ─────────────────────────────────────────────────
-    jwt_secret = (settings.JWT_SECRET or "").strip()
-    if not jwt_secret or len(jwt_secret) < 32:
-        raise RuntimeError(
-            "FATAL: JWT_SECRET is not set or is shorter than 32 characters. "
-            "Set a strong secret in your .env file before starting."
-        )
-
     # ── Optional-key warnings (all environments) ─────────────────────────────
     if not (settings.GROQ_API_KEY or "").strip():
         logger.warning(

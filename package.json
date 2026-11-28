@@ -5,7 +5,7 @@
   "description": "PowerLeau — Verified Intelligence Analytics Platform",
   "scripts": {
     "dev": "concurrently --kill-others-on-fail -n \"BACKEND,FRONTEND\" -c \"cyan.bold,blue.bold\" \"npm run dev:backend\" \"npm run dev:frontend\"",
-    "dev:frontend": "wait-on tcp:127.0.0.1:8000 --timeout 30000 && npm run dev --prefix frontend",
+    "dev:frontend": "wait-on tcp:127.0.0.1:8000 --timeout 120000 && npm run dev --prefix frontend",
     "kill:backend": "kill-port 8000 || true",
     "dev:backend": "npm run kill:backend && python -m uvicorn backend.main:app --reload --reload-dir backend --reload-delay 1 --reload-exclude backend/tests --reload-exclude backend/uploads --reload-exclude backend/exports/generated --reload-exclude __pycache__ --host 127.0.0.1 --port 8000",
     "install:all": "npm install && npm install --prefix frontend",

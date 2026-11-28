@@ -2,7 +2,6 @@ import json
 
 import numpy as np
 import pandas as pd
-from bson import BSON
 
 from backend.evidence.engine import EvidenceEngine
 from backend.utils.serialization import to_native
@@ -31,10 +30,9 @@ def test_to_native_converts_nested_numpy_and_pandas_values():
         "nested": {"missing": None},
     }
     json.dumps(native, allow_nan=False)
-    BSON.encode(native)
 
 
-def test_evidence_registry_is_bson_and_json_serializable():
+def test_evidence_registry_is_json_serializable():
     evidence = EvidenceEngine()
     evidence.register_evidence(
         metric_name="Array metric",
@@ -48,4 +46,3 @@ def test_evidence_registry_is_bson_and_json_serializable():
     native = evidence.to_dict()
 
     json.dumps(native, allow_nan=False)
-    BSON.encode(native)

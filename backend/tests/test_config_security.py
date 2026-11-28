@@ -1,29 +1,118 @@
-import pytest
-from pydantic import ValidationError
-from backend.utils.config import Settings
-from backend.ai.groq_service import GroqReasoningService
-from backend.processing.engine import AdaptiveComputeEngine
+from unittest.mock import AsyncMock, MagicMock
+
 import pandas as pd
+import pytest
+from fastapi import HTTPException
+from firebase_admin import auth as firebase_auth
+from starlette.requests import Request
 
-def test_jwt_secret_validation():
-    # Valid secret (>= 32 chars)
-    s = Settings(JWT_SECRET="a" * 32)
-    assert len(s.JWT_SECRET) == 32
+from backend.ai.groq_service import GroqReasoningService
+from backend.database.firestore import FirestoreManager
+from backend.processing.engine import AdaptiveComputeEngine
+from backend.security.firebase_auth import get_current_user, require_admin
+from backend.utils.config import Settings
 
-    # Invalid secret (< 32 chars)
-    with pytest.raises(ValidationError):
-        Settings(JWT_SECRET="short_secret")
+
+def _make_request(headers=None):
+    raw_headers = [
+        (k.lower().encode("latin-1"), v.encode("latin-1"))
+        for k, v in (headers or {}).items()
+    ]
+    return Request({"type": "http", "headers": raw_headers})
+
+
+def test_firebase_settings_defaults():
+    s = Settings(FIREBASE_PROJECT_ID="powerleau-test")
+    assert s.FIREBASE_PROJECT_ID == "powerleau-test"
+    assert s.FIREBASE_CREDENTIALS_PATH is None or isinstance(s.FIREBASE_CREDENTIALS_PATH, str)
+
+
+@pytest.mark.asyncio
+async def test_firestore_connect_fails_without_credentials(monkeypatch):
+    import backend.database.firestore as fs_mod
+
+    monkeypatch.setattr(fs_mod.settings, "FIREBASE_CREDENTIALS_PATH", None)
+    manager = FirestoreManager()
+    with pytest.raises(RuntimeError, match="FIREBASE_CREDENTIALS_PATH"):
+        await manager.connect()
+
+
+@pytest.mark.asyncio
+async def test_get_current_user_missing_bearer_token():
+    req = _make_request()
+    with pytest.raises(HTTPException) as exc:
+        await get_current_user(req)
+    assert exc.value.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_get_current_user_revoked_token(monkeypatch):
+    import backend.security.firebase_auth as auth_mod
+
+    def _raise_revoked(*args, **kwargs):
+        raise firebase_auth.RevokedIdTokenError("revoked")
+
+    monkeypatch.setattr(auth_mod.firebase_auth, "verify_id_token", _raise_revoked)
+    req = _make_request({"Authorization": "Bearer fake-revoked-token"})
+    with pytest.raises(HTTPException) as exc:
+        await get_current_user(req)
+    assert exc.value.status_code == 401
+    assert "revoked" in exc.value.detail.lower()
+
+
+@pytest.mark.asyncio
+async def test_get_current_user_valid_token_and_admin_check(monkeypatch):
+    import backend.security.firebase_auth as auth_mod
+
+    decoded = {
+        "uid": "firebase-uid-123",
+        "email": "analyst@example.com",
+        "name": "Analyst User",
+        "picture": "https://example.com/avatar.png",
+    }
+    mock_verify = MagicMock(return_value=decoded)
+    monkeypatch.setattr(auth_mod.firebase_auth, "verify_id_token", mock_verify)
+
+    mock_user = {
+        "id": "firebase-uid-123",
+        "email": "analyst@example.com",
+        "name": "Analyst User",
+        "role": "user",
+        "created_at": "2026-11-28T00:00:00+00:00",
+    }
+    monkeypatch.setattr(
+        auth_mod.UserRepository,
+        "get_or_create_from_firebase",
+        AsyncMock(return_value=mock_user),
+    )
+
+    req = _make_request({"Authorization": "Bearer valid-id-token"})
+    payload = await get_current_user(req)
+
+    assert payload["sub"] == "firebase-uid-123"
+    assert payload["email"] == "analyst@example.com"
+    assert payload["role"] == "user"
+    mock_verify.assert_called_once()
+    assert mock_verify.call_args.kwargs.get("check_revoked") is True
+
+    with pytest.raises(HTTPException) as admin_exc:
+        await require_admin(payload)
+    assert admin_exc.value.status_code == 403
+
+    admin_payload = {**payload, "role": "admin"}
+    assert await require_admin(admin_payload) == admin_payload
+
 
 def test_groq_get_model_fallback(monkeypatch):
     import backend.ai.groq_service as groq_mod
-    
-    # Non-empty configured model
+    from backend.utils.config import DEFAULT_GROQ_MODEL
+
     monkeypatch.setattr(groq_mod.settings, "GROQ_MODEL", "custom/model-v1")
     assert GroqReasoningService.get_model() == "custom/model-v1"
 
-    # Empty configured model falls back to llama-3.3-70b-versatile
     monkeypatch.setattr(groq_mod.settings, "GROQ_MODEL", "   ")
-    assert GroqReasoningService.get_model() == "llama-3.3-70b-versatile"
+    assert GroqReasoningService.get_model() == DEFAULT_GROQ_MODEL
+
 
 def test_adaptive_compute_engine_pandas():
     df = pd.DataFrame({"a": [1, 2, 3], "b": [4, 5, 6]})
