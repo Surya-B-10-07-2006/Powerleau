@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from typing import Optional
 
@@ -22,10 +23,25 @@ class Settings(BaseSettings):
     PORT: int = 8000
     FRONTEND_URL: str = "http://localhost:5173"
 
-    # Firebase / Google Cloud Firestore
-    FIREBASE_CREDENTIALS_PATH: Optional[str] = None
-    FIREBASE_PROJECT_ID: Optional[str] = None
-    FIREBASE_STORAGE_BUCKET: Optional[str] = None
+    # Auth & JWT
+    JWT_SECRET: str
+    JWT_ALGORITHM: str = "HS256"
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
+    COOKIE_SECURE: bool = False
+
+    @field_validator("JWT_SECRET")
+    @classmethod
+    def validate_jwt_secret(cls, v: str) -> str:
+        if not v or len(v.strip()) < 32:
+            raise ValueError(
+                "JWT_SECRET must be set and at least 32 characters long."
+            )
+        return v
+
+    # Turso (libSQL) Database
+    TURSO_DATABASE_URL: Optional[str] = None
+    TURSO_AUTH_TOKEN: Optional[str] = None
+    MAX_UPLOAD_MB: int = 10
 
     # External AI & Integrations
     GROQ_API_KEY: Optional[str] = None

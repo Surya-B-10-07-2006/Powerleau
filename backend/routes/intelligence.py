@@ -10,7 +10,7 @@ import numpy as np
 from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel, field_validator
 from backend.database.repositories import AnalysisRunRepository, DatasetRepository, QAHistoryRepository
-from backend.security.firebase_auth import get_current_user
+from backend.security.tokens import get_current_user
 from backend.ai.groq_service import GroqReasoningService
 from backend.utils.config import settings
 from backend.utils.logger import logger
@@ -44,7 +44,7 @@ async def get_qa_history(run_id: str) -> List[Dict[str, str]]:
                     _qa_history.popitem(last=False)
             return list(history)
     except Exception as e:
-        logger.warning(f"Could not load QA history from Firestore for run {run_id}: {e}")
+        logger.warning(f"Could not load QA history from Turso for run {run_id}: {e}")
     return []
 
 async def save_qa_history(run_id: str, user_question: str, groq_answer: str) -> List[Dict[str, str]]:
@@ -61,7 +61,7 @@ async def save_qa_history(run_id: str, user_question: str, groq_answer: str) -> 
     try:
         await QAHistoryRepository.save(run_id, history)
     except Exception as e:
-        logger.warning(f"Could not persist QA history to Firestore for run {run_id}: {e}")
+        logger.warning(f"Could not persist QA history to Turso for run {run_id}: {e}")
     return history
 
 async def delete_qa_history(run_id: str) -> None:
@@ -70,7 +70,7 @@ async def delete_qa_history(run_id: str) -> None:
     try:
         await QAHistoryRepository.delete(run_id)
     except Exception as e:
-        logger.warning(f"Could not delete QA history from Firestore for run {run_id}: {e}")
+        logger.warning(f"Could not delete QA history from Turso for run {run_id}: {e}")
 
 
 def _get_cached_df(cleaned_path: str) -> Optional[pd.DataFrame]:

@@ -1,10 +1,9 @@
 import os
 from fastapi import APIRouter, HTTPException, Depends
 from typing import Dict, Any
-from backend.database.repositories import UserRepository, DatasetRepository, AnalysisRunRepository, AuditRepository
-from backend.security.firebase_auth import get_current_user
+from backend.database.repositories import UserRepository, DatasetRepository, AnalysisRunRepository, AuditRepository, ExportRepository
+from backend.security.tokens import get_current_user
 from backend.schemas.user import UserUpdate
-from backend.utils.config import settings
 
 router = APIRouter(prefix="/api/profile", tags=["Profile"])
 
@@ -15,10 +14,8 @@ async def get_user_activity(user_payload: Dict[str, Any] = Depends(get_current_u
     datasets = await DatasetRepository.list_by_user(user_id)
     runs = await AnalysisRunRepository.list_recent(user_id)
     audit_logs = await AuditRepository.list_recent(user_id, limit=15)
-
-    # amazonq-ignore-next-line
-    user_exports_dir = os.path.join(settings.EXPORTS_DIR, user_id)
-    exports_count = len(os.listdir(user_exports_dir)) if os.path.exists(user_exports_dir) else 0
+    exports = await ExportRepository.list_by_user(user_id)
+    exports_count = len(exports)
 
     return {
         "stats": {

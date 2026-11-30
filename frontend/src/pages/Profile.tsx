@@ -204,7 +204,7 @@ export const Profile: React.FC = () => {
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Database className="w-4 h-4 text-emerald-500" />
-                <span className="font-semibold text-slate-800 dark:text-slate-200">MongoDB Persistence</span>
+                <span className="font-semibold text-slate-800 dark:text-slate-200">Turso Persistence</span>
               </div>
               <span className="text-emerald-600 dark:text-emerald-400 font-bold">
                 {healthInfo?.database_connected ? 'Connected (Port 27017)' : 'Memory Cache Active'}

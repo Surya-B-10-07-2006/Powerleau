@@ -10,7 +10,7 @@
   <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-0.110%2B-009688?logo=fastapi&logoColor=white"/>
   <img alt="React" src="https://img.shields.io/badge/React-18-61DAFB?logo=react&logoColor=white"/>
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5.7-3178C6?logo=typescript&logoColor=white"/>
-  <img alt="Firebase" src="https://img.shields.io/badge/Firebase-Firestore-FFCA28?logo=firebase&logoColor=black"/>
+  <img alt="Firebase" src="https://img.shields.io/badge/Firebase-Auth-FFCA28?logo=firebase&logoColor=black"/>
   <img alt="Groq" src="https://img.shields.io/badge/Groq-AI-FF4A00?logo=data:image/svg+xml;base64,&logoColor=white"/>
   <img alt="scikit-learn" src="https://img.shields.io/badge/scikit--learn-1.4%2B-F7931E?logo=scikitlearn&logoColor=white"/>
   <img alt="Vite" src="https://img.shields.io/badge/Vite-5-646CFF?logo=vite&logoColor=white"/>
@@ -86,7 +86,7 @@
 └──────────────────────────────────────────────────────────────────────┘
                                 │
 ┌───────────────────────────────▼──────────────────────────────────────┐
-│                    Firebase / Firestore                               │
+│                    Firebase Auth + Turso (libSQL)                     │
 │       Auth · Datasets · Analysis History · User Profiles             │
 └──────────────────────────────────────────────────────────────────────┘
 ```
@@ -122,7 +122,7 @@
 | Data Processing | Pandas, NumPy, SciPy | ≥ 2.2 / 1.26 / 1.12 |
 | Machine Learning | scikit-learn | ≥ 1.4 |
 | Visualizations | Matplotlib | ≥ 3.8 |
-| Auth & Database | Firebase Admin SDK + Firestore | ≥ 6.5 |
+| Auth & Database | Firebase Admin SDK (Auth) + Turso libSQL | ≥ 6.5 / 0.3.1 |
 | AI Inference | Groq SDK | ≥ 0.5 |
 | Web Search | Tavily Python | ≥ 0.3.3 |
 | PDF Export | ReportLab | ≥ 4.1 |
@@ -183,12 +183,11 @@ Powerleau/
 │   │   ├── 📄 groq_service.py    # Groq LLM: narrative synthesis, Q&A, prescriptive rationale
 │   │   └── 📄 tavily_service.py  # Tavily: web intelligence enrichment
 │   │
-│   ├── 🗄 database/              # Firebase / Firestore Layer
+│   ├── 🗄 database/              # Turso (libSQL) Database Layer
 │   │   ├── 📄 __init__.py
-│   │   ├── 📄 connection.py      # Firestore connection manager (singleton)
-│   │   ├── 📄 models.py          # Firestore document models
-│   │   ├── 📄 repositories.py    # CRUD repositories for all collections
-│   │   └── 📄 migrations.py      # Schema migration utilities
+│   │   ├── 📄 connection.py      # Turso client manager (singleton)
+│   │   ├── 📄 turso.py           # libSQL client + all repositories
+│   │   └── 📄 repositories.py    # CRUD repositories (re-exports from turso.py)
 │   │
 │   ├── 🔬 evidence/              # Evidence Engine
 │   │   ├── 📄 __init__.py
@@ -248,7 +247,7 @@ Powerleau/
 │   │   ├── 📄 test_cleaner.py    # Data cleaning pipeline tests
 │   │   ├── 📄 test_config_security.py # Settings & auth security tests
 │   │   ├── 📄 test_exports.py    # Export engine tests (PDF, PPTX, CSV)
-│   │   ├── 📄 test_firestore_repositories.py # Firestore CRUD tests (mocked)
+│   │   ├── 📄 test_turso_migration.py # Turso CRUD tests (SQLite backend)
 │   │   ├── 📄 test_loader.py     # File ingestion loader tests
 │   │   └── 📄 test_serialization.py # Schema serialization / deserialization tests
 │   │
@@ -264,8 +263,7 @@ Powerleau/
 │   ├── ✅ validation/            # Input Validation Layer
 │   │   └── 📄 validators.py      # Cross-cutting field & business-rule validators
 │   │
-│   └── 🗃 scripts/               # Utility Scripts
-│       └── 📄 migrate_to_firestore.py # One-time MongoDB → Firestore migration script
+│   └── 🗃 scripts/               # Utility Scripts (empty — no migration scripts)
 │
 └── ⚛️  frontend/                 # React + Vite TypeScript frontend
     ├── 📄 index.html             # Vite HTML entry point
@@ -331,7 +329,7 @@ Powerleau/
 | Python | 3.10+ | Recommend 3.11 for best performance |
 | Node.js | 18+ | LTS recommended |
 | npm | 9+ | Bundled with Node.js |
-| Firebase project | — | Firestore + Auth must be enabled |
+| Firebase project | — | Firebase Auth must be enabled (Firestore not required) |
 | Groq API key | — | Optional — enables AI narratives & Q&A |
 | Tavily API key | — | Optional — enables web intelligence enrichment |
 

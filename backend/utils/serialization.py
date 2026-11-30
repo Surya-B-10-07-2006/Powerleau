@@ -7,7 +7,7 @@ import pandas as pd
 
 
 def to_native(value: Any) -> Any:
-    """Recursively convert scientific Python values to BSON/JSON-native values."""
+    """Recursively convert scientific Python values to JSON-native values."""
     if value is None or isinstance(value, (str, int, bool)):
         return value
     if isinstance(value, float):

@@ -1,14 +1,14 @@
-import { firebaseAuth } from '../config/firebase';
-
-async function getBearerHeaders(isJson = true): Promise<Record<string, string>> {
+function getHeaders(isJson = true): Record<string, string> {
   const headers: Record<string, string> = {};
   if (isJson) headers['Content-Type'] = 'application/json';
-  const currentUser = firebaseAuth.currentUser;
-  if (currentUser) {
-    const token = await currentUser.getIdToken();
-    headers['Authorization'] = `Bearer ${token}`;
-  }
   return headers;
+}
+
+async function apiFetch(input: RequestInfo | URL, init: RequestInit = {}): Promise<Response> {
+  return fetch(input, {
+    ...init,
+    credentials: 'include',
+  });
 }
 
 // Only redirect to same-origin paths in the allowlist to prevent open redirects.
@@ -44,8 +44,8 @@ export const apiService = {
   async uploadDataset(file: File) {
     const formData = new FormData();
     formData.append('file', file);
-    const headers = await getBearerHeaders(false);
-    const res = await fetch('/api/datasets/upload', {
+    const headers = getHeaders(false);
+    const res = await apiFetch('/api/datasets/upload', {
       method: 'POST',
       headers,
       body: formData,
@@ -54,100 +54,100 @@ export const apiService = {
   },
 
   async getDataset(datasetId: string) {
-    const res = await fetch(`/api/datasets/${datasetId}`, {
-      headers: await getBearerHeaders(),
+    const res = await apiFetch(`/api/datasets/${datasetId}`, {
+      headers: getHeaders(),
     });
     return handleResponse(res);
   },
 
   async listDatasets() {
-    const res = await fetch('/api/datasets', {
-      headers: await getBearerHeaders(),
+    const res = await apiFetch('/api/datasets', {
+      headers: getHeaders(),
     });
     return handleResponse(res);
   },
 
   async deleteDataset(datasetId: string) {
-    const res = await fetch(`/api/datasets/${datasetId}`, {
+    const res = await apiFetch(`/api/datasets/${datasetId}`, {
       method: 'DELETE',
-      headers: await getBearerHeaders(false),
+      headers: getHeaders(false),
     });
     return handleResponse(res);
   },
 
   async startAnalysis(datasetId: string) {
-    const res = await fetch(`/api/analysis/start/${datasetId}`, {
+    const res = await apiFetch(`/api/analysis/start/${datasetId}`, {
       method: 'POST',
-      headers: await getBearerHeaders(),
+      headers: getHeaders(),
     });
     return handleResponse(res);
   },
 
   async getAnalysisStatus(runId: string) {
-    const res = await fetch(`/api/analysis/${runId}/status`, {
-      headers: await getBearerHeaders(),
+    const res = await apiFetch(`/api/analysis/${runId}/status`, {
+      headers: getHeaders(),
     });
     return handleResponse(res);
   },
 
   async getAnalysisResults(runId: string) {
-    const res = await fetch(`/api/analysis/${runId}/results`, {
-      headers: await getBearerHeaders(),
+    const res = await apiFetch(`/api/analysis/${runId}/results`, {
+      headers: getHeaders(),
     });
     return handleResponse(res);
   },
 
   async rerunAnalysis(runId: string) {
-    const res = await fetch(`/api/analysis/re-run/${runId}`, {
+    const res = await apiFetch(`/api/analysis/re-run/${runId}`, {
       method: 'POST',
-      headers: await getBearerHeaders(),
+      headers: getHeaders(),
     });
     return handleResponse(res);
   },
 
   async getIntelligencePayload(runId: string) {
-    const res = await fetch(`/api/intelligence/${runId}`, {
-      headers: await getBearerHeaders(),
+    const res = await apiFetch(`/api/intelligence/${runId}`, {
+      headers: getHeaders(),
     });
     return handleResponse(res);
   },
 
   async askConversationalQuery(runId: string, query: string) {
-    const res = await fetch(`/api/intelligence/${runId}/qa`, {
+    const res = await apiFetch(`/api/intelligence/${runId}/qa`, {
       method: 'POST',
-      headers: await getBearerHeaders(),
+      headers: getHeaders(),
       body: JSON.stringify({ query }),
     });
     return handleResponse(res);
   },
 
   async getProfileActivity() {
-    const res = await fetch('/api/profile/activity', {
-      headers: await getBearerHeaders(),
+    const res = await apiFetch('/api/profile/activity', {
+      headers: getHeaders(),
     });
     return handleResponse(res);
   },
 
   async updateProfileSettings(data: Record<string, unknown>) {
-    const res = await fetch('/api/profile/settings', {
+    const res = await apiFetch('/api/profile/settings', {
       method: 'PUT',
-      headers: await getBearerHeaders(),
+      headers: getHeaders(),
       body: JSON.stringify(data),
     });
     return handleResponse(res);
   },
 
   async getHistory() {
-    const res = await fetch('/api/history', {
-      headers: await getBearerHeaders(),
+    const res = await apiFetch('/api/history', {
+      headers: getHeaders(),
     });
     return handleResponse(res);
   },
 
   async deleteHistoryRun(runId: string) {
-    const res = await fetch(`/api/history/${runId}`, {
+    const res = await apiFetch(`/api/history/${runId}`, {
       method: 'DELETE',
-      headers: await getBearerHeaders(false),
+      headers: getHeaders(false),
     });
     return handleResponse(res);
   },
@@ -157,8 +157,8 @@ export const apiService = {
   },
 
   async downloadExport(runId: string, format: 'pdf' | 'pptx' | 'cleaned-csv' | 'cleaned-xlsx' | 'powerbi'): Promise<void> {
-    const res = await fetch(`/api/exports/${runId}/${format}`, {
-      headers: await getBearerHeaders(false),
+    const res = await apiFetch(`/api/exports/${runId}/${format}`, {
+      headers: getHeaders(false),
     });
     if (res.status === 401) {
       redirectToLogin();

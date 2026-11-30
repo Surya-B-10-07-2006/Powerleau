@@ -1,19 +1,12 @@
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import {
-  onIdTokenChanged,
-  signInWithPopup,
-  signOut,
-  User as FirebaseUser,
-} from 'firebase/auth';
-import { firebaseAuth, googleProvider } from '../config/firebase';
 import { User } from '../types';
 
 interface AuthContextType {
   user: User | null;
-  idToken: string | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  signInWithGoogle: () => Promise<void>;
+  login: (email: string, password: string) => Promise<void>;
+  register: (email: string, password: string, name: string) => Promise<void>;
   logout: () => Promise<void>;
 }
 
@@ -21,70 +14,93 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(null);
-  const [idToken, setIdToken] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
-  const syncBackendUser = useCallback(async (fbUser: FirebaseUser, forceRefresh = false) => {
-    const token = await fbUser.getIdToken(forceRefresh);
-    setIdToken(token);
-    const res = await fetch('/api/auth/me', {
-      headers: { Authorization: `Bearer ${token}` },
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || 'Failed to verify user session with backend.');
-    }
-    const userData: User = await res.json();
-    setUser(userData);
+  useEffect(() => {
+    let active = true;
+    const checkSession = async () => {
+      try {
+        const res = await fetch('/api/auth/me', {
+          credentials: 'include',
+        });
+        if (!active) return;
+        if (res.ok) {
+          const userData: User = await res.json();
+          setUser(userData);
+        } else {
+          setUser(null);
+        }
+      } catch {
+        if (active) setUser(null);
+      } finally {
+        if (active) setIsLoading(false);
+      }
+    };
+    checkSession();
+    return () => {
+      active = false;
+    };
   }, []);
 
-  useEffect(() => {
-    const unsubscribe = onIdTokenChanged(firebaseAuth, async (fbUser) => {
-      if (!fbUser) {
-        setUser(null);
-        setIdToken(null);
-        setIsLoading(false);
-        return;
-      }
-
-      try {
-        await syncBackendUser(fbUser, false);
-      } catch (err) {
-        console.error('Auth sync error:', err);
-        setUser(null);
-        setIdToken(null);
-      } finally {
-        setIsLoading(false);
-      }
-    });
-
-    return () => unsubscribe();
-  }, [syncBackendUser]);
-
-  const signInWithGoogle = useCallback(async () => {
+  const login = useCallback(async (email: string, password: string) => {
     setIsLoading(true);
     try {
-      const credential = await signInWithPopup(firebaseAuth, googleProvider);
-      await syncBackendUser(credential.user, true);
+      const res = await fetch('/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ email, password }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || 'Invalid email or password.');
+      }
+      const data = await res.json();
+      setUser(data.user);
     } finally {
       setIsLoading(false);
     }
-  }, [syncBackendUser]);
+  }, []);
+
+  const register = useCallback(async (email: string, password: string, name: string) => {
+    setIsLoading(true);
+    try {
+      const res = await fetch('/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        body: JSON.stringify({ email, password, name }),
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        throw new Error(err.detail || 'Registration failed. Please try again.');
+      }
+      const data = await res.json();
+      setUser(data.user);
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
 
   const logout = useCallback(async () => {
-    await signOut(firebaseAuth);
-    setUser(null);
-    setIdToken(null);
+    try {
+      await fetch('/api/auth/logout', {
+        method: 'POST',
+        credentials: 'include',
+      });
+    } finally {
+      setUser(null);
+    }
   }, []);
 
   return (
     <AuthContext.Provider
       value={{
         user,
-        idToken,
         isAuthenticated: !!user,
         isLoading,
-        signInWithGoogle,
+        login,
+        register,
         logout,
       }}
     >
@@ -95,6 +111,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
 export const useAuth = (): AuthContextType => {
   const context = useContext(AuthContext);
-  if (!context) throw new Error('useAuth must be used within an AuthProvider');
+  if (!context) {
+    throw new Error('useAuth must be used within an AuthProvider');
+  }
   return context;
 };

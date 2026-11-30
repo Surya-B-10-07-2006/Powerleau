@@ -3,13 +3,12 @@ from unittest.mock import AsyncMock, MagicMock
 import pandas as pd
 import pytest
 from fastapi import HTTPException
-from firebase_admin import auth as firebase_auth
 from starlette.requests import Request
 
 from backend.ai.groq_service import GroqReasoningService
-from backend.database.firestore import FirestoreManager
+from backend.database.turso import TursoDBManager
 from backend.processing.engine import AdaptiveComputeEngine
-from backend.security.firebase_auth import get_current_user, require_admin
+from backend.security.tokens import get_current_user, require_admin
 from backend.utils.config import Settings
 
 
@@ -21,19 +20,53 @@ def _make_request(headers=None):
     return Request({"type": "http", "headers": raw_headers})
 
 
-def test_firebase_settings_defaults():
-    s = Settings(FIREBASE_PROJECT_ID="powerleau-test")
-    assert s.FIREBASE_PROJECT_ID == "powerleau-test"
-    assert s.FIREBASE_CREDENTIALS_PATH is None or isinstance(s.FIREBASE_CREDENTIALS_PATH, str)
+def test_jwt_settings_defaults():
+    s = Settings(JWT_SECRET="a" * 32)
+    assert s.JWT_ALGORITHM == "HS256"
+    assert s.ACCESS_TOKEN_EXPIRE_MINUTES == 60
+    assert s.COOKIE_SECURE is False
+
+
+def test_turso_settings_present():
+    """Verify that TursoDBManager exists and config has the right fields."""
+    s = Settings(
+        TURSO_DATABASE_URL="libsql://test.turso.io",
+        TURSO_AUTH_TOKEN="tok",
+        JWT_SECRET="a" * 32,
+    )
+    assert s.TURSO_DATABASE_URL == "libsql://test.turso.io"
+    assert s.TURSO_AUTH_TOKEN == "tok"
+    assert s.MAX_UPLOAD_MB == 10  # default
+
+    # Settings must NOT have AWS / S3 / DynamoDB fields any more
+    assert not hasattr(s, "AWS_REGION")
+    assert not hasattr(s, "AWS_ACCESS_KEY_ID")
+    assert not hasattr(s, "AWS_SECRET_ACCESS_KEY")
+    assert not hasattr(s, "S3_BUCKET")
+    assert not hasattr(s, "DYNAMODB_TABLE_PREFIX")
 
 
 @pytest.mark.asyncio
-async def test_firestore_connect_fails_without_credentials(monkeypatch):
-    import backend.database.firestore as fs_mod
+async def test_turso_connect_fails_without_url(monkeypatch):
+    """TursoDBManager.connect() must raise with a clear error when TURSO_DATABASE_URL is missing."""
+    import backend.database.turso as turso_mod
 
-    monkeypatch.setattr(fs_mod.settings, "FIREBASE_CREDENTIALS_PATH", None)
-    manager = FirestoreManager()
-    with pytest.raises(RuntimeError, match="FIREBASE_CREDENTIALS_PATH"):
+    monkeypatch.setattr(turso_mod.settings, "TURSO_DATABASE_URL", None)
+    monkeypatch.setattr(turso_mod.settings, "TURSO_AUTH_TOKEN", None)
+    manager = TursoDBManager()
+    with pytest.raises(RuntimeError, match="TURSO_DATABASE_URL"):
+        await manager.connect()
+
+
+@pytest.mark.asyncio
+async def test_turso_connect_fails_without_token(monkeypatch):
+    """TursoDBManager.connect() must raise with a clear error when TURSO_AUTH_TOKEN is missing."""
+    import backend.database.turso as turso_mod
+
+    monkeypatch.setattr(turso_mod.settings, "TURSO_DATABASE_URL", "https://test.turso.io")
+    monkeypatch.setattr(turso_mod.settings, "TURSO_AUTH_TOKEN", None)
+    manager = TursoDBManager()
+    with pytest.raises(RuntimeError, match="TURSO_AUTH_TOKEN"):
         await manager.connect()
 
 

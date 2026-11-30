@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, BackgroundTasks, Depends, status
 from typing import Dict, Any
 from backend.database.repositories import DatasetRepository, AnalysisRunRepository, AuditRepository
-from backend.security.firebase_auth import get_current_user
+from backend.security.tokens import get_current_user
 from backend.execution.pipeline import ExecutionPipeline
 from backend.utils.logger import logger
 
@@ -23,9 +23,7 @@ async def _build_and_queue_analysis(
     if dataset.get("user_id") != user_payload["sub"]:
         raise HTTPException(status_code=403, detail="Access denied.")
 
-    cleaned_path = dataset.get("cleaned_path")
-    if not cleaned_path or not os.path.exists(cleaned_path):
-        raise HTTPException(status_code=400, detail="Cleaned dataset representation missing.")
+    cleaned_path = dataset.get("cleaned_path") or ""
 
     run_id = f"run_{uuid.uuid4().hex[:10]}"
     user_id = user_payload["sub"]

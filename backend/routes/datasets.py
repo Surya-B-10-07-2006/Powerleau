@@ -1,5 +1,6 @@
 import os
 import re
+import tempfile
 import uuid
 import numpy as np
 import pandas as pd
@@ -7,14 +8,15 @@ from fastapi import APIRouter, UploadFile, File, HTTPException, Depends, status
 from typing import List, Dict, Any
 from backend.utils.config import settings
 from backend.utils.logger import logger
-from backend.security.firebase_auth import get_current_user
+from backend.security.tokens import get_current_user
 from backend.database.repositories import DatasetRepository, AuditRepository
 from backend.ingestion.loader import UniversalDatasetLoader, SUPPORTED_EXTENSIONS
 from backend.processing.cleaner import AutomatedDataCleaner
 
 router = APIRouter(prefix="/api/datasets", tags=["Datasets"])
 
-MAX_UPLOAD_BYTES = 100 * 1024 * 1024  # 100 MB hard limit
+def _max_upload_bytes() -> int:
+    return int(getattr(settings, "MAX_UPLOAD_MB", 10)) * 1024 * 1024
 
 # Magic-byte signatures for allowed formats
 _MAGIC: Dict[str, List[bytes]] = {
@@ -60,6 +62,7 @@ async def upload_dataset(
         )
 
     # Read with chunked size guard
+    max_bytes = _max_upload_bytes()
     contents = bytearray()
     chunk_size = 256 * 1024  # 256 KB chunks
     while True:
@@ -67,10 +70,10 @@ async def upload_dataset(
         if not chunk:
             break
         contents.extend(chunk)
-        if len(contents) > MAX_UPLOAD_BYTES:
+        if len(contents) > max_bytes:
             raise HTTPException(
                 status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
-                detail=f"File exceeds maximum allowed size of {MAX_UPLOAD_BYTES // (1024*1024)} MB."
+                detail=f"File exceeds maximum allowed size of {max_bytes // (1024 * 1024)} MB."
             )
     contents = bytes(contents)
 
@@ -82,19 +85,21 @@ async def upload_dataset(
         )
 
     file_id = str(uuid.uuid4())
-    # amazonq-ignore-next-line
-    raw_path = os.path.join(settings.UPLOAD_DIR, f"{file_id}_raw{ext}")
+    raw_fd, raw_path = tempfile.mkstemp(suffix=ext)
+    os.close(raw_fd)
+    cleaned_fd, cleaned_path = tempfile.mkstemp(suffix=".parquet")
+    os.close(cleaned_fd)
 
     try:
-        # amazonq-ignore-next-line
         with open(raw_path, "wb") as f:
             f.write(contents)
 
         df, loader_meta = UniversalDatasetLoader.load_file(raw_path)
         cleaned_df, lineage, columns_meta, quality_score = AutomatedDataCleaner.clean_dataset(df)
 
-        cleaned_path = os.path.join(settings.UPLOAD_DIR, f"{file_id}_cleaned.parquet")
         cleaned_df.to_parquet(cleaned_path)
+        with open(cleaned_path, "rb") as f:
+            cleaned_bytes = f.read()
 
         dataset_record = {
             "id": file_id,
@@ -103,15 +108,17 @@ async def upload_dataset(
             "file_format": loader_meta["format"],
             "file_size": loader_meta["file_size"],
             "sha256": loader_meta["sha256"],
-            "raw_path": raw_path,
-            "cleaned_path": cleaned_path,
+            "raw_path": "",
+            "cleaned_path": "",
             "raw_rows": loader_meta["raw_rows"],
             "raw_cols": loader_meta["raw_cols"],
             "cleaned_rows": len(cleaned_df),
             "cleaned_cols": len(cleaned_df.columns),
             "columns": columns_meta,
             "quality_score": quality_score,
-            "cleaning_lineage": lineage
+            "cleaning_lineage": lineage,
+            "raw_blob": contents,
+            "cleaned_blob": cleaned_bytes,
         }
 
         await DatasetRepository.create(dataset_record)
@@ -142,17 +149,17 @@ async def upload_dataset(
         }
     except Exception as e:
         logger.error(f"Dataset upload failure: {e}", exc_info=True)
-        # Clean up both raw and cleaned files on any failure
-        for p in [raw_path, os.path.join(settings.UPLOAD_DIR, f"{file_id}_cleaned.parquet")]:
-            if p and os.path.exists(p):
-                try:
-                    os.remove(p)
-                except OSError as cleanup_err:
-                    logger.warning(f"Could not remove temp file {p} after upload failure: {cleanup_err}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Dataset processing error: {str(e)}"
         )
+    finally:
+        for p in (raw_path, cleaned_path):
+            if p and os.path.exists(p):
+                try:
+                    os.remove(p)
+                except OSError as cleanup_err:
+                    logger.warning(f"Could not remove temp file {p}: {cleanup_err}")
 
 
 @router.get("")

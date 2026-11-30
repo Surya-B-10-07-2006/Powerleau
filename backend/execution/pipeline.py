@@ -22,11 +22,31 @@ class ExecutionPipeline:
         timeout_seconds = getattr(settings, "ANALYSIS_TIMEOUT_SECONDS", 300)
 
         async def _run_internal():
-            # Load DataFrame inside the pipeline so the route stays thin
+            # Load DataFrame from Turso blob (or local path fallback if present)
+            import os
+            import tempfile
+
+            temp_local_path = None
             try:
-                cleaned_df = pd.read_parquet(cleaned_path)
+                if cleaned_path and os.path.exists(cleaned_path):
+                    cleaned_df = pd.read_parquet(cleaned_path)
+                else:
+                    blob = await DatasetRepository.get_cleaned_blob(dataset_id)
+                    if not blob:
+                        raise RuntimeError("Cleaned dataset blob not found in Turso.")
+                    fd, temp_local_path = tempfile.mkstemp(suffix=".parquet")
+                    os.close(fd)
+                    with open(temp_local_path, "wb") as f:
+                        f.write(blob)
+                    cleaned_df = pd.read_parquet(temp_local_path)
             except Exception as e:
                 raise RuntimeError(f"Failed to read dataset Parquet file: {e}") from e
+            finally:
+                if temp_local_path and os.path.exists(temp_local_path):
+                    try:
+                        os.remove(temp_local_path)
+                    except OSError:
+                        pass
 
             # 1. Update status: initializing
             await AnalysisRunRepository.update(run_id, {
@@ -138,6 +158,20 @@ class ExecutionPipeline:
                 "narrative": narrative
             }
             payload = to_native(payload)
+
+            # Cap result JSON at ~1 MB for Turso storage
+            import json as _json
+            _MAX_RESULT_BYTES = 1_000_000
+            if len(_json.dumps(payload, default=str).encode("utf-8")) > _MAX_RESULT_BYTES:
+                logger.warning(f"Analysis result for run {run_id} exceeds 1 MB; shrinking payload.")
+                payload.pop("web_intelligence", None)
+                if isinstance(payload.get("evidence_registry"), dict):
+                    payload["evidence_registry"] = {"truncated": True}
+                if isinstance(payload.get("data_analyst"), dict):
+                    payload["data_analyst"].pop("chart_data", None)
+                    payload["data_analyst"].pop("raw_rows", None)
+                if isinstance(payload.get("data_science"), dict):
+                    payload["data_science"].pop("predictions_sample", None)
 
             # Persist completed analysis run
             await AnalysisRunRepository.update(run_id, {

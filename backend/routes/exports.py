@@ -1,37 +1,17 @@
 import os
-import time
+import tempfile
 import pandas as pd
 from fastapi import APIRouter, HTTPException, Depends
-from fastapi.responses import FileResponse
+from fastapi.responses import Response
 from typing import Dict, Any
-from backend.database.repositories import AnalysisRunRepository, DatasetRepository
-from backend.security.firebase_auth import get_current_user
+from backend.database.repositories import AnalysisRunRepository, DatasetRepository, ExportRepository
+from backend.security.tokens import get_current_user
 from backend.exports.pdf_exporter import PDFReportExporter
 from backend.exports.pptx_exporter import PPTXReportExporter
 from backend.exports.csv_xlsx_exporter import DataFileExporter
 from backend.exports.powerbi_bundle import PowerBIBundleExporter
-from backend.utils.config import settings
 
 router = APIRouter(prefix="/api/exports", tags=["Exports"])
-
-_EXPORT_TTL_SECONDS = 3600  # 1 hour
-
-
-def _cleanup_expired_exports(directory: str, ttl: int = _EXPORT_TTL_SECONDS) -> None:
-    """Delete export files older than ttl seconds, skip .gitkeep."""
-    now = time.time()
-    try:
-        for entry in os.scandir(directory):
-            if entry.is_file() and entry.name != ".gitkeep":
-                if now - entry.stat().st_mtime > ttl:
-                    try:
-                        os.remove(entry.path)
-                    except OSError:
-                        pass
-            elif entry.is_dir():
-                _cleanup_expired_exports(entry.path, ttl)
-    except OSError:
-        pass
 
 
 async def _get_authorized_run(run_id: str, user_payload: Dict[str, Any]):
@@ -43,13 +23,49 @@ async def _get_authorized_run(run_id: str, user_payload: Dict[str, Any]):
     return run
 
 
-def _get_user_export_dir(user_id: str) -> str:
-    user_dir = os.path.join(settings.EXPORTS_DIR, user_id)
-    os.makedirs(user_dir, exist_ok=True)
-    # Scope cleanup to this user's directory only — avoids scanning the entire
-    # exports tree on every request and touching other users' files.
-    _cleanup_expired_exports(user_dir)
-    return user_dir
+async def _load_cleaned_df(dataset: Dict[str, Any]) -> pd.DataFrame:
+    cleaned_path = dataset.get("cleaned_path", "")
+    if cleaned_path and os.path.exists(cleaned_path):
+        return pd.read_parquet(cleaned_path)
+    blob = await DatasetRepository.get_cleaned_blob(dataset["id"])
+    if not blob:
+        raise HTTPException(status_code=404, detail="Cleaned dataset not found.")
+    fd, tmp_path = tempfile.mkstemp(suffix=".parquet")
+    os.close(fd)
+    try:
+        with open(tmp_path, "wb") as f:
+            f.write(blob)
+        return pd.read_parquet(tmp_path)
+    finally:
+        if os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+
+
+async def _respond_and_record(local_path: str, user_id: str, run_id: str, filename: str, media_type: str, export_type: str) -> Response:
+    try:
+        with open(local_path, "rb") as f:
+            data = f.read()
+        await ExportRepository.create({
+            "user_id": user_id,
+            "run_id": run_id,
+            "filename": filename,
+            "format": export_type,
+            "size_bytes": len(data),
+        })
+        return Response(
+            content=data,
+            media_type=media_type,
+            headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+        )
+    finally:
+        if os.path.exists(local_path):
+            try:
+                os.remove(local_path)
+            except OSError:
+                pass
 
 @router.get("/{run_id}/pdf")
 async def export_pdf(run_id: str, user_payload: Dict[str, Any] = Depends(get_current_user)):
@@ -58,11 +74,10 @@ async def export_pdf(run_id: str, user_payload: Dict[str, Any] = Depends(get_cur
         raise HTTPException(status_code=404, detail="Analysis results not available.")
 
     filename = f"PowerLeau_Executive_Report_{run_id}.pdf"
-    # amazonq-ignore-next-line
-    out_path = os.path.join(_get_user_export_dir(user_payload["sub"]), filename)
+    fd, out_path = tempfile.mkstemp(suffix=".pdf")
+    os.close(fd)
     PDFReportExporter.generate_report(run, out_path)
-    # amazonq-ignore-next-line
-    return FileResponse(out_path, media_type="application/pdf", filename=filename)
+    return await _respond_and_record(out_path, user_payload["sub"], run_id, filename, "application/pdf", "pdf")
 
 @router.get("/{run_id}/pptx")
 async def export_pptx(run_id: str, user_payload: Dict[str, Any] = Depends(get_current_user)):
@@ -71,48 +86,51 @@ async def export_pptx(run_id: str, user_payload: Dict[str, Any] = Depends(get_cu
         raise HTTPException(status_code=404, detail="Analysis results not available.")
 
     filename = f"PowerLeau_Presentation_{run_id}.pptx"
-    # amazonq-ignore-next-line
-    out_path = os.path.join(_get_user_export_dir(user_payload["sub"]), filename)
+    fd, out_path = tempfile.mkstemp(suffix=".pptx")
+    os.close(fd)
     PPTXReportExporter.generate_presentation(run, out_path)
-    # amazonq-ignore-next-line
-    return FileResponse(out_path, media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation", filename=filename)
+    return await _respond_and_record(
+        out_path, user_payload["sub"], run_id, filename,
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation", "pptx"
+    )
 
 @router.get("/{run_id}/cleaned-csv")
 async def export_cleaned_csv(run_id: str, user_payload: Dict[str, Any] = Depends(get_current_user)):
     run = await _get_authorized_run(run_id, user_payload)
 
     dataset = await DatasetRepository.get_by_id(run.get("dataset_id"))
-    if not dataset or not os.path.exists(dataset.get("cleaned_path", "")):
+    if not dataset:
         raise HTTPException(status_code=404, detail="Cleaned dataset not found.")
 
-    df = pd.read_parquet(dataset["cleaned_path"])
+    df = await _load_cleaned_df(dataset)
     filename = f"Cleaned_{dataset.get('filename', 'dataset')}.csv"
-    # amazonq-ignore-next-line
-    out_path = os.path.join(_get_user_export_dir(user_payload["sub"]), filename)
+    fd, out_path = tempfile.mkstemp(suffix=".csv")
+    os.close(fd)
     DataFileExporter.export_cleaned_csv(df, out_path)
-    # amazonq-ignore-next-line
-    return FileResponse(out_path, media_type="text/csv", filename=filename)
+    return await _respond_and_record(out_path, user_payload["sub"], run_id, filename, "text/csv", "cleaned_csv")
 
 @router.get("/{run_id}/cleaned-xlsx")
 async def export_cleaned_xlsx(run_id: str, user_payload: Dict[str, Any] = Depends(get_current_user)):
     run = await _get_authorized_run(run_id, user_payload)
 
     dataset = await DatasetRepository.get_by_id(run.get("dataset_id"))
-    if not dataset or not os.path.exists(dataset.get("cleaned_path", "")):
+    if not dataset:
         raise HTTPException(status_code=404, detail="Cleaned dataset not found.")
 
-    df = pd.read_parquet(dataset["cleaned_path"])
+    df = await _load_cleaned_df(dataset)
     filename = f"PowerLeau_Cleaned_Bundle_{run_id}.xlsx"
-    # amazonq-ignore-next-line
-    out_path = os.path.join(_get_user_export_dir(user_payload["sub"]), filename)
+    fd, out_path = tempfile.mkstemp(suffix=".xlsx")
+    os.close(fd)
     DataFileExporter.export_excel_bundle(
         df,
         dataset.get("columns", []),
         dataset.get("cleaning_lineage", []),
         out_path
     )
-    # amazonq-ignore-next-line
-    return FileResponse(out_path, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", filename=filename)
+    return await _respond_and_record(
+        out_path, user_payload["sub"], run_id, filename,
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "cleaned_xlsx"
+    )
 
 @router.get("/{run_id}/powerbi")
 async def export_powerbi_bundle(run_id: str, user_payload: Dict[str, Any] = Depends(get_current_user)):
@@ -124,13 +142,14 @@ async def export_powerbi_bundle(run_id: str, user_payload: Dict[str, Any] = Depe
     if not dataset:
         raise HTTPException(status_code=404, detail="Associated dataset not found.")
     filename = f"PowerLeau_PowerBI_Assets_{run_id}.zip"
-    # amazonq-ignore-next-line
-    out_path = os.path.join(_get_user_export_dir(user_payload["sub"]), filename)
+    fd, out_path = tempfile.mkstemp(suffix=".zip")
+    os.close(fd)
     PowerBIBundleExporter.generate_bundle(
         dataset_name=dataset.get("filename", "Dataset"),
         columns_meta=dataset.get("columns", []),
         analyst_result=run["result"].get("data_analyst", {}),
         output_zip_path=out_path
     )
-    # amazonq-ignore-next-line
-    return FileResponse(out_path, media_type="application/zip", filename=filename)
+    return await _respond_and_record(
+        out_path, user_payload["sub"], run_id, filename, "application/zip", "powerbi"
+    )
